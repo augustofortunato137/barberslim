@@ -403,6 +403,12 @@
           <input type="password" id="admin-senha" required>
         </label>
         <button type="submit" class="btn btn--gold btn--bloco">Acessar painel</button>
+        <!-- Só aparece quando existe uma sessão de ADMIN válida (token dentro
+             da validade). Antes aparecia só por ter algo salvo no navegador,
+             mesmo com o token vencido — e mentia para o usuário. -->
+        <button type="button" class="btn btn--outline btn--bloco" id="btn-voltar-admin" hidden>
+          <i class="fas fa-gauge-high" aria-hidden="true"></i> Voltar ao painel
+        </button>
         <p class="mensagem-status" id="msg-admin-login" role="status"></p>
       </form>
     </div>
@@ -595,6 +601,10 @@
         <div class="divisor divisor--mini" aria-hidden="true"><span></span><i class="fas fa-user-tie"></i><span></span></div>
         <h2 class="titulo-secao titulo-secao--centro">Painel Administrativo</h2>
       </div>
+
+      <!-- Mensagem de erro do painel (ex.: falha ao carregar dados).
+           Antes, uma falha deixava o painel vazio com zeros, sem explicação. -->
+      <p class="mensagem-status" id="msg-admin" role="status"></p>
 
       <div class="grade-stats">
         <div class="stat-card">
