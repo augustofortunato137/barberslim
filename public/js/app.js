@@ -93,6 +93,36 @@
   function getSessao() { return lerStorage(CHAVES.SESSAO, null); }
   function setSessao(sessao) { salvarStorage(CHAVES.SESSAO, sessao); }
   function limparSessao() { localStorage.removeItem(CHAVES.SESSAO); }
+
+  /** Lê o campo 'exp' de um JWT SEM validar a assinatura.
+   *  Serve só para saber se o token já venceu no navegador. */
+  function tokenExpirado(token) {
+    try {
+      const parte = String(token).split('.')[1];
+      if (!parte) return true;
+      const b64 = parte.replace(/-/g, '+').replace(/_/g, '/');
+      const json = JSON.parse(atob(b64));
+      if (!json.exp) return false;                 // sem exp: não dá para julgar
+      return Date.now() >= json.exp * 1000 - 5000;  // 5s de folga
+    } catch (e) {
+      return false;                                 // se não der para ler, mantém
+    }
+  }
+
+  /** Sessão REALMENTE utilizável.
+   *
+   *  BUG CORRIGIDO: o token JWT expira em 24h, mas a sessão ficava salva no
+   *  navegador para sempre. Resultado: o cabeçalho continuava mostrando
+   *  "Sair (Administrador)" como se estivesse logado, mas TODA chamada à API
+   *  voltava 401 — o painel abria vazio e depois expulsava para o login, e o
+   *  botão "Painel" desaparecia sozinho. Agora, se o token venceu, a sessão
+   *  é descartada logo na abertura do site. */
+  function sessaoValida() {
+    const s = getSessao();
+    if (!s) return null;
+    if (s.token && tokenExpirado(s.token)) { limparSessao(); return null; }
+    return s;
+  }
   function getAgendamentos() { return cacheAgendamentos; }
   function setAgendamentos(lista) { cacheAgendamentos = lista; salvarStorage(CHAVES.AGENDAMENTOS, lista); }
 
@@ -237,11 +267,32 @@
     if (nomeView === 'agendamento') montarAgendamento();
     if (nomeView === 'historico') montarHistorico();
     if (nomeView === 'admin') montarAdmin();
+    if (nomeView === 'admin-login') atualizarAcessoAdminSalvo();
 
     // Acessibilidade: move o foco para o título da nova tela
     const primeiroFoco = document.querySelector(`.view[data-view="${nomeView}"] h1, .view[data-view="${nomeView}"] h2`);
     if (primeiroFoco) { primeiroFoco.setAttribute('tabindex', '-1'); primeiroFoco.focus({ preventScroll: true }); }
   }
+
+  /** Mostra o botão "Voltar ao painel" na tela de login do admin APENAS
+   *  quando há uma sessão de admin válida (token não vencido). */
+  function atualizarAcessoAdminSalvo() {
+    const b = document.getElementById('btn-voltar-admin');
+    if (!b) return;
+    const s = sessaoValida();
+    b.hidden = !(s && s.tipo === 'admin');
+  }
+
+  document.getElementById('btn-voltar-admin').addEventListener('click', function () {
+    const s = sessaoValida();
+    if (!s || s.tipo !== 'admin') {
+      atualizarAcessoAdminSalvo();
+      definirStatus('msg-admin-login', 'Sua sessão expirou. Entre com a senha novamente.', 'erro');
+      return;
+    }
+    definirStatus('msg-admin-login', '', '');
+    irPara('admin');
+  });
 
   document.addEventListener('click', function (e) {
     const alvo = e.target.closest('[data-nav]');
@@ -623,7 +674,7 @@
   //  do cabeçalho, visível apenas quando a sessão é de administrador.)
 
   function atualizarHeaderSessao() {
-    const sessao = getSessao();
+    const sessao = sessaoValida();
     const btnEntrar = document.getElementById('btn-entrar-nav');
     const btnSair = document.getElementById('btn-sair');
     const btnHistorico = document.getElementById('btn-historico-nav');
@@ -1206,9 +1257,14 @@
      O acesso é protegido: só quem está logado como 'admin' entra;
      caso contrário, é redirecionado para a tela de login do admin. */
   async function montarAdmin() {
-    const sessao = getSessao();
-    // Proteção: sem sessão de admin, volta para o login administrativo
-    if (!sessao || sessao.tipo !== 'admin') { irPara('admin-login'); return; }
+    const sessao = sessaoValida();
+    // Proteção: sem sessão de admin VÁLIDA, volta para o login administrativo
+    if (!sessao || sessao.tipo !== 'admin') {
+      definirStatus('msg-admin-login', 'Sua sessão expirou. Entre novamente.', 'erro');
+      irPara('admin-login');
+      return;
+    }
+    definirStatus('msg-admin', '', '');
 
     // Modo backend: carrega os dados reais do banco antes de exibir o painel
     if (backendAtivo) {
@@ -1229,9 +1285,12 @@
           irPara('admin-login');
           return;
         }
-        console.warn('[BarberSlim] Falha ao carregar dados do admin:', e.message);
+        // Outra falha (rede, servidor): avisa na tela em vez de mostrar zeros
+        definirStatus('msg-admin', 'Não foi possível carregar os dados agora. Tente novamente em instantes.', 'erro');
+        return;
       }
     }
+    atualizarAcessoAdminSalvo();
 
     const agendamentos = getAgendamentos();
     const usuarios = getUsuarios();
